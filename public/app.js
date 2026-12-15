@@ -1190,9 +1190,10 @@ async function ticketThread(id, el) {
 
 /* ============ Users (owner/admin hidden logic) ============ */
 async function viewUsers(el) {
-  const list = await api.get('/users');
+  const [list, lim] = await Promise.all([api.get('/users'), api.get('/users/limit').catch(() => ({}))]);
+  const limTxt = lim.limit ? `Përdorues: <b>${lim.used} / ${lim.limit}</b> (kufiri e vendos administratori i platformës). ` : '';
   el.innerHTML = `
-    <div class="toolbar"><div class="muted">Ekipi i studios. Owner-i dhe adminët e platformës menaxhohen te "Studiot".</div><button class="btn" id="add">${I.plus} Përdorues i ri</button></div>
+    <div class="toolbar"><div class="muted">${limTxt}Ekipi i studios. Owner-i dhe adminët e platformës menaxhohen te "Studiot".</div><button class="btn" id="add">${I.plus} Përdorues i ri</button></div>
     <div class="card"><table><thead><tr><th>Emri</th><th>Email</th><th>Roli</th><th>Statusi</th><th>Hyrja e fundit</th><th></th></tr></thead>
       <tbody>${list.map(u => `<tr><td><b>${esc(u.name)}</b>${u.id===ME.id?' <small class="muted">(ju)</small>':''}</td><td>${esc(u.email)}</td>
         <td><span class="badge b-${u.role}">${roleLabel(u.role)}</span></td>
@@ -1250,7 +1251,7 @@ async function switchOrg(id, goto) {
 /* ============ Platforma: studiot, planet, adminët ============ */
 async function viewPlatform(el) {
   const [d, plans, admins] = await Promise.all([api.get('/platform/orgs'), api.get('/platform/plans'), api.get('/platform/admins')]);
-  const planOpt = cur => plans.map(p => `<option value="${p.code}" ${p.code === cur ? 'selected' : ''}>${esc(p.name)} — ${p.max_subjects} biznese, ${eur(p.price_month)}/muaj${p.price_extra ? ` + ${eur(p.price_extra)}/biznes shtesë` : ''}</option>`).join('');
+  const planOpt = cur => plans.map(p => `<option value="${p.code}" ${p.code === cur ? 'selected' : ''}>${esc(p.name)} — ${p.max_subjects} biznese, ${p.max_users || '∞'} përdorues, ${eur(p.price_month)}/muaj${p.price_extra ? ` + ${eur(p.price_extra)}/biznes shtesë` : ''}</option>`).join('');
   el.innerHTML = `
     <div class="grid stats" style="margin-bottom:18px">
       ${stat('Studio', d.totals.orgs, 'i-blue', I.dash, 'Gjithsej në platformë')}
@@ -1263,7 +1264,7 @@ async function viewPlatform(el) {
       <div class="tbl-wrap"><table>
         <thead><tr><th>Studioja</th><th>Plani</th><th class="num">Biznese</th><th class="num">Për muaj</th><th>Statusi</th><th></th></tr></thead>
         <tbody>${d.orgs.map(o => { const p = o.plan; const pct = p.limit ? Math.min(100, Math.round(p.used / p.limit * 100)) : 0; return `<tr>
-          <td><b>${esc(o.name)}</b><br><small class="muted">${esc(o.nipt || '')} · ${o.users} përdorues</small></td>
+          <td><b>${esc(o.name)}</b><br><small class="muted">${esc(o.nipt || '')} · ${o.users}${o.plan.users_limit ? ' / ' + o.plan.users_limit : ''} përdorues${o.max_users ? ' (kufi i veçantë)' : ''}</small></td>
           <td>${esc(p.plan_name)}${o.max_subjects ? ' <small class="muted">(kufi i veçantë)</small>' : ''}</td>
           <td class="num"><b>${p.used}</b> / ${p.limit}${p.extra ? `<br><small class="muted">+${p.extra} shtesë</small>` : ''}<div class="qbar" style="margin-top:4px"><div class="qfill" style="width:${pct}%"></div></div></td>
           <td class="num"><b>${eur(p.monthly_total)}</b></td>
@@ -1274,8 +1275,8 @@ async function viewPlatform(el) {
       <div class="card">
         <div class="card-head"><h3>Planet e abonimit</h3><span class="muted small">Çmimet në €/muaj, pa TVSH</span></div>
         <div class="tbl-wrap"><table>
-          <thead><tr><th>Plani</th><th class="num">Biznese</th><th class="num">Çmimi</th><th class="num">Shtesë / biznes</th><th class="num">Kredite AI</th><th></th></tr></thead>
-          <tbody>${plans.map(p => `<tr><td><b>${esc(p.name)}</b></td><td class="num">${p.max_subjects}</td><td class="num">${eur(p.price_month)}</td>
+          <thead><tr><th>Plani</th><th class="num">Biznese</th><th class="num">Përdorues</th><th class="num">Çmimi</th><th class="num">Shtesë / biznes</th><th class="num">Kredite AI</th><th></th></tr></thead>
+          <tbody>${plans.map(p => `<tr><td><b>${esc(p.name)}</b></td><td class="num">${p.max_subjects}</td><td class="num">${p.max_users || '∞'}</td><td class="num">${eur(p.price_month)}</td>
             <td class="num">${p.price_extra ? eur(p.price_extra) : '<span class="muted">—</span>'}</td><td class="num">${nf(p.ai_credits)}</td>
             <td class="num"><button class="btn ghost sm" data-plan="${p.code}">Ndrysho</button></td></tr>`).join('')}</tbody></table></div>
       </div>
@@ -1335,6 +1336,7 @@ async function viewPlatform(el) {
       <div class="field"><label>Plani *</label><select id="oPlan">${planOpt(o.plan_code)}</select></div>
       <div class="row2"><div class="field"><label>Kufi i veçantë biznesesh (opsional)</label><input id="oMax" type="number" min="1" placeholder="Sipas planit" value="${o.max_subjects || ''}"></div>
         <div class="field"><label>Mbi kufirin</label><label class="check" style="margin-top:8px"><input type="checkbox" id="oOver" ${o.allow_overage ? 'checked' : ''}> Lejo pa bllokuar</label></div></div>
+      <div class="field"><label>Kufi i veçantë përdoruesish (opsional)</label><input id="oUsers" type="number" min="1" placeholder="Sipas planit" value="${o.max_users || ''}"></div>
       ${isNew ? `<h4 style="margin:6px 0 10px">Administratori i studios</h4>
         <div class="row2"><div class="field"><label>Emri *</label><input id="aName"></div><div class="field"><label>Email (për hyrje) *</label><input id="aEmail" type="email"></div></div>
         <div class="field"><label>Fjalëkalimi fillestar * (min. 8)</label><input id="aPass" type="text" autocomplete="off"></div>
@@ -1342,7 +1344,7 @@ async function viewPlatform(el) {
         : `<div class="field"><label>Statusi</label><select id="oStatus"><option value="active" ${o.status === 'active' ? 'selected' : ''}>Aktive</option><option value="suspended" ${o.status !== 'active' ? 'selected' : ''}>Pezulluar (s'mund të hyjë askush i studios)</option></select></div>`}`, {
       saveLabel: isNew ? 'Krijo studion' : 'Ruaj', onSave: async bg => {
         const body = { name: $('#oName', bg).value.trim(), nipt: $('#oNipt', bg).value.trim(), email: $('#oEmail', bg).value.trim(), phone: $('#oPhone', bg).value.trim(),
-          plan_code: $('#oPlan', bg).value, max_subjects: $('#oMax', bg).value || null, allow_overage: $('#oOver', bg).checked };
+          plan_code: $('#oPlan', bg).value, max_subjects: $('#oMax', bg).value || null, max_users: $('#oUsers', bg).value || null, allow_overage: $('#oOver', bg).checked };
         if (isNew) Object.assign(body, { admin_name: $('#aName', bg).value.trim(), admin_email: $('#aEmail', bg).value.trim(), admin_password: $('#aPass', bg).value, trial: $('#oTrial', bg).checked });
         else body.status = $('#oStatus', bg).value;
         if (isNew) await api.post('/platform/orgs', body); else await api.put('/platform/orgs/' + o.id, body);
@@ -1358,8 +1360,9 @@ async function viewPlatform(el) {
       <div class="row2"><div class="field"><label>Biznese të përfshira</label><input id="pMax" type="number" min="1" value="${p.max_subjects}"></div>
         <div class="field"><label>Çmimi mujor (€)</label><input id="pPrice" type="number" step="0.01" min="0" value="${p.price_month}"></div></div>
       <div class="row2"><div class="field"><label>Tarifë për çdo biznes mbi kufirin (€) <small class="muted">0 = bllokohet</small></label><input id="pExtra" type="number" step="0.01" min="0" value="${p.price_extra}"></div>
-        <div class="field"><label>Kredite AI në muaj</label><input id="pAi" type="number" min="0" value="${p.ai_credits}"></div></div>`, {
-      onSave: async bg => { await api.put('/platform/plans/' + p.code, { name: $('#pName', bg).value, max_subjects: $('#pMax', bg).value, price_month: $('#pPrice', bg).value, price_extra: $('#pExtra', bg).value, ai_credits: $('#pAi', bg).value });
+        <div class="field"><label>Kredite AI në muaj</label><input id="pAi" type="number" min="0" value="${p.ai_credits}"></div></div>
+      <div class="field"><label>Përdorues të lejuar për studio <small class="muted">0 = pa kufi</small></label><input id="pUsers" type="number" min="0" value="${p.max_users || 0}"></div>`, {
+      onSave: async bg => { await api.put('/platform/plans/' + p.code, { name: $('#pName', bg).value, max_subjects: $('#pMax', bg).value, max_users: $('#pUsers', bg).value, price_month: $('#pPrice', bg).value, price_extra: $('#pExtra', bg).value, ai_credits: $('#pAi', bg).value });
         toast('Plani u ruajt'); viewPlatform(el); } });
   });
   $('#admNew').onclick = () => modal('Admin i ri i platformës', `

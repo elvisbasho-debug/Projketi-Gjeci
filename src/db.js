@@ -269,6 +269,10 @@ function migrate() {
     ins.run('studio', 'Studio', 150, 179, 0, 1000, 3);
     ins.run('studio_plus', 'Studio+ (mbi 150)', 150, 179, 0.9, 2000, 4);
   }
+  // Kufiri i përdoruesve të studios (si te planet me "numër përdoruesish për biznes")
+  addColumn('plans', 'max_users', 'INTEGER');   // përdorues të përfshirë në plan (NULL/0 = pa kufi)
+  addColumn('orgs', 'max_users', 'INTEGER');    // nëse vendoset, mbishkruan kufirin e planit
+  db.exec(`UPDATE plans SET max_users = CASE code WHEN 'start' THEN 3 WHEN 'profesional' THEN 5 WHEN 'studio' THEN 10 WHEN 'studio_plus' THEN 20 ELSE 5 END WHERE max_users IS NULL`);
 
   // Migrimi: të dhënat e vjetra (një studio) kalojnë te studioja #1.
   // Në një instalim të ri prodhimi nuk krijohet studio demo: owner-i krijon studiot nga "Studiot".

@@ -28,8 +28,8 @@ router.put('/plans/:code', (req, res) => {
   if (!p) return res.status(404).json({ error: 'Plani nuk u gjet' });
   const b = req.body || {};
   const n = (v, d) => (v === '' || v == null || isNaN(Number(v)) ? d : Number(v));
-  db.prepare('UPDATE plans SET name=?, max_subjects=?, price_month=?, price_extra=?, ai_credits=? WHERE code=?')
-    .run(b.name || p.name, Math.max(1, n(b.max_subjects, p.max_subjects)), Math.max(0, n(b.price_month, p.price_month)),
+  db.prepare('UPDATE plans SET name=?, max_subjects=?, max_users=?, price_month=?, price_extra=?, ai_credits=? WHERE code=?')
+    .run(b.name || p.name, Math.max(1, n(b.max_subjects, p.max_subjects)), Math.max(0, n(b.max_users, p.max_users || 0)), Math.max(0, n(b.price_month, p.price_month)),
       Math.max(0, n(b.price_extra, p.price_extra)), Math.max(0, n(b.ai_credits, p.ai_credits)), p.code);
   audit.log(req.user, 'ndryshoi_planin', 'plans', null, { code: p.code });
   res.json({ ok: true });
@@ -38,7 +38,7 @@ router.put('/plans/:code', (req, res) => {
 /* ---------- Studiot ---------- */
 const orgView = o => ({
   id: o.id, name: o.name, nipt: o.nipt, email: o.email, phone: o.phone, status: o.status, plan_code: o.plan_code,
-  max_subjects: o.max_subjects, allow_overage: !!o.allow_overage, trial_ends: o.trial_ends, created_at: o.created_at,
+  max_subjects: o.max_subjects, max_users: o.max_users, allow_overage: !!o.allow_overage, trial_ends: o.trial_ends, created_at: o.created_at,
   users: db.prepare("SELECT COUNT(*) c FROM users WHERE org_id=? AND role != 'client'").get(o.id).c,
   plan: planInfo(o),
 });
@@ -62,9 +62,9 @@ router.post('/orgs', (req, res) => {
   const credits = db.prepare('SELECT ai_credits FROM plans WHERE code=?').get(b.plan_code).ai_credits;
   if (b.trial && !b.trial_ends) { const d = new Date(); d.setDate(d.getDate() + 14); b.trial_ends = d.toISOString().slice(0, 10); } // provë 14-ditore
   const id = db.transaction(() => {
-    const o = db.prepare(`INSERT INTO orgs (name, nipt, email, phone, address, plan_code, max_subjects, allow_overage, trial_ends, va_credits, created_by)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(String(b.name).trim(), b.nipt || null, b.email || null, b.phone || null, b.address || null, b.plan_code,
-      b.max_subjects ? Number(b.max_subjects) : null, b.allow_overage ? 1 : 0, b.trial_ends || null, credits, req.user.id).lastInsertRowid;
+    const o = db.prepare(`INSERT INTO orgs (name, nipt, email, phone, address, plan_code, max_subjects, max_users, allow_overage, trial_ends, va_credits, created_by)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(String(b.name).trim(), b.nipt || null, b.email || null, b.phone || null, b.address || null, b.plan_code,
+      b.max_subjects ? Number(b.max_subjects) : null, b.max_users ? Number(b.max_users) : null, b.allow_overage ? 1 : 0, b.trial_ends || null, credits, req.user.id).lastInsertRowid;
     db.prepare("INSERT INTO users (name, email, password_hash, role, created_by, org_id) VALUES (?,?,?,'studio_admin',?,?)")
       .run(b.admin_name, b.admin_email, hashPassword(b.admin_password), req.user.id, o);
     return o;
@@ -79,9 +79,10 @@ router.put('/orgs/:id', (req, res) => {
   const b = req.body || {};
   if (b.plan_code && !validPlan(b.plan_code)) return res.status(400).json({ error: 'Plan i pavlefshëm' });
   const status = b.status === 'suspended' ? 'suspended' : b.status === 'active' ? 'active' : o.status;
-  db.prepare(`UPDATE orgs SET name=?, nipt=?, email=?, phone=?, plan_code=?, max_subjects=?, allow_overage=?, status=?, trial_ends=? WHERE id=?`)
+  db.prepare(`UPDATE orgs SET name=?, nipt=?, email=?, phone=?, plan_code=?, max_subjects=?, max_users=?, allow_overage=?, status=?, trial_ends=? WHERE id=?`)
     .run(b.name || o.name, b.nipt ?? o.nipt, b.email ?? o.email, b.phone ?? o.phone, b.plan_code || o.plan_code,
       b.max_subjects === '' || b.max_subjects === null ? null : (b.max_subjects != null ? Number(b.max_subjects) : o.max_subjects),
+      b.max_users === '' || b.max_users === null ? null : (b.max_users != null ? Number(b.max_users) : o.max_users),
       b.allow_overage != null ? (b.allow_overage ? 1 : 0) : o.allow_overage, status, b.trial_ends ?? o.trial_ends, o.id);
   audit.log(req.user, 'ndryshoi_studion', 'orgs', o.id, { plan: b.plan_code, status });
   res.json({ ok: true });

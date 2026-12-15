@@ -18,7 +18,7 @@ const isPlatform = user => !!user && PLATFORM_ROLES.includes(user.role);
 const orgIdOf = user => (user ? (isPlatform(user) ? user.active_org_id : user.org_id) : null) || null;
 
 function getOrg(id) {
-  return db.prepare(`SELECT o.*, p.name AS plan_name, p.max_subjects AS plan_max, p.price_month, p.price_extra, p.ai_credits
+  return db.prepare(`SELECT o.*, p.name AS plan_name, p.max_subjects AS plan_max, p.max_users AS plan_max_users, p.price_month, p.price_extra, p.ai_credits
     FROM orgs o LEFT JOIN plans p ON p.code = o.plan_code WHERE o.id = ?`).get(id);
 }
 
@@ -31,8 +31,10 @@ function planInfo(orgOrId) {
   const overage = !!(o.allow_overage || o.price_extra > 0);
   const extra = Math.max(0, used - limit);
   const extraPrice = o.price_extra || 0;
+  const users_limit = o.max_users || o.plan_max_users || 0; // 0 = pa kufi
+  const users_used = db.prepare(`SELECT COUNT(*) c FROM users WHERE org_id=? AND role IN ('studio_admin','accountant','viewer')`).get(o.id).c;
   return {
-    plan_code: o.plan_code, plan_name: o.plan_name, limit, used, overage, extra,
+    plan_code: o.plan_code, plan_name: o.plan_name, limit, used, overage, extra, users_limit, users_used,
     price_month: o.price_month || 0, price_extra: extraPrice,
     monthly_total: Math.round(((o.price_month || 0) + extra * extraPrice) * 100) / 100,
   };
@@ -46,6 +48,14 @@ function canAddSubjects(orgId, n = 1) {
   const p = planInfo(o);
   if (p.overage || p.used + n <= p.limit) return { ok: true, plan: p };
   return { ok: false, error: `Plani "${p.plan_name}" lejon ${p.limit} biznese (keni ${p.used}). Për më shumë, kaloni në një plan më të madh.` };
+}
+
+// A mund të krijohet një përdorues i ri në studio? (kufiri vendoset nga owner/admini)
+function canAddUsers(orgId, n = 1) {
+  const p = planInfo(orgId);
+  if (!p) return { ok: false, error: 'Studioja nuk u gjet' };
+  if (!p.users_limit || p.users_used + n <= p.users_limit) return { ok: true };
+  return { ok: false, error: `Studioja lejon ${p.users_limit} përdorues (keni ${p.users_used}). Për më shumë, kontaktoni administratorin e platformës.` };
 }
 
 // Kufiri mujor i një shërbimi për studion: kuota e veçantë ose kufiri i bizneseve
@@ -72,4 +82,4 @@ function requireOrg(req, res, next) {
 
 const subjectInOrg = (subjectId, orgId) => !!db.prepare('SELECT 1 FROM subjects WHERE id=? AND org_id=?').get(subjectId, orgId);
 
-module.exports = { isPlatform, orgIdOf, getOrg, planInfo, canAddSubjects, serviceLimit, serviceUsed, requireOrg, subjectInOrg, PLATFORM_ROLES };
+module.exports = { isPlatform, orgIdOf, getOrg, planInfo, canAddSubjects, canAddUsers, serviceLimit, serviceUsed, requireOrg, subjectInOrg, PLATFORM_ROLES };

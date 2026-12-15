@@ -136,7 +136,7 @@ router.post('/:id/run', requireRole('accountant'), loadService, (req, res) => {
   const ins = db.prepare("INSERT INTO executions (service_id, subject_id, status, run_by, action) VALUES (?,?,'ne_radhe',?,?)");
   const upRec = db.prepare(`INSERT INTO service_records (service_id, subject_id, status) VALUES (?,?,'ne_pritje')
     ON CONFLICT(service_id, subject_id) DO NOTHING`);
-  db.transaction(() => { for (const sid of subjectIds) { ins.run(s.id, sid, req.user.email, action || null); upRec.run(s.id, sid); } })();
+  db.transaction(() => { for (const sid of subjectIds) { ins.run(s.id, sid, req.user.role === 'owner' ? 'Finbot' : req.user.email, action || null); upRec.run(s.id, sid); } })();
   audit.log(req.user, 'ekzekutoi_sherbim', 'services', s.id, { subjekte: subjectIds.length, veprimi: action || null });
   res.json({ ok: true, queued: subjectIds.length });
 });

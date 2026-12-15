@@ -4,6 +4,7 @@ const express = require('express');
 const db = require('../db');
 const audit = require('../audit');
 const { hashPassword, requireRole } = require('../auth');
+const { canAddUsers, planInfo } = require('../org');
 
 const router = express.Router();
 
@@ -23,12 +24,18 @@ router.get('/', requireRole('studio_admin'), (req, res) => {
     WHERE org_id=? AND role IN ('studio_admin','accountant','viewer') ORDER BY id`).all(req.orgId));
 });
 
+// Sa përdorues lejohen dhe sa janë (për ta treguar te faqja)
+router.get('/limit', requireRole('studio_admin'), (req, res) => {
+  const p = planInfo(req.orgId); res.json({ limit: p.users_limit, used: p.users_used });
+});
+
 router.post('/', requireRole('studio_admin'), (req, res) => {
   const { name, email, password, role } = req.body || {};
   if (!name || !email || !password || !role) return res.status(400).json({ error: 'Plotësoni emrin, email-in, fjalëkalimin dhe rolin' });
   if (!STUDIO_ROLES.includes(role)) return res.status(400).json({ error: 'Rol i pavlefshëm për studion' });
   if (String(password).length < 8) return res.status(400).json({ error: 'Fjalëkalimi duhet të ketë të paktën 8 karaktere' });
   if (db.prepare('SELECT id FROM users WHERE email = ?').get(email)) return res.status(409).json({ error: 'Ky email është i zënë' });
+  const lim = canAddUsers(req.orgId); if (!lim.ok) return res.status(403).json({ error: lim.error });
   const info = db.prepare('INSERT INTO users (name, email, password_hash, role, created_by, org_id) VALUES (?,?,?,?,?,?)')
     .run(name, email, hashPassword(password), role, req.user.id, req.orgId);
   audit.log(req.user, 'krijoi_perdorues', 'users', info.lastInsertRowid, { email, role });
